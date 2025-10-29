@@ -34,13 +34,30 @@ warn() {
 # root
 [[ $EUID != 0 ]] && err "当前非 ${yellow}ROOT用户.${none}"
 
-# yum or apt-get, ubuntu/debian/centos
-cmd=$(type -P apt-get || type -P yum)
-[[ ! $cmd ]] && err "此脚本仅支持 ${yellow}(Ubuntu or Debian or CentOS)${none}."
+# package manager detection
+if type -P apt-get &>/dev/null; then
+    cmd=apt-get
+    pkg_mgr=apt
+elif type -P yum &>/dev/null; then
+    cmd=yum
+    pkg_mgr=yum
+elif type -P pacman &>/dev/null; then
+    cmd=pacman
+    pkg_mgr=pacman
+else
+    err "此脚本仅支持 ${yellow}(Ubuntu or Debian or CentOS or Arch Linux)${none}."
+fi
 
 # systemd
 [[ ! $(type -P systemctl) ]] && {
-    err "此系统缺少 ${yellow}(systemctl)${none}, 请尝试执行:${yellow} ${cmd} update -y;${cmd} install systemd -y ${none}来修复此错误."
+    case $pkg_mgr in
+    pacman)
+        err "此系统缺少 ${yellow}(systemctl)${none}, 请尝试执行:${yellow} ${cmd} -Sy systemd ${none}来修复此错误."
+        ;;
+    *)
+        err "此系统缺少 ${yellow}(systemctl)${none}, 请尝试执行:${yellow} ${cmd} update -y;${cmd} install systemd -y ${none}来修复此错误."
+        ;;
+    esac
 }
 
 # wget installed or none
@@ -68,8 +85,16 @@ is_conf_dir=$is_core_dir/conf
 is_log_dir=/var/log/$is_core
 is_sh_bin=/usr/local/bin/$is_core
 is_sh_dir=$is_core_dir/sh
-is_sh_repo=$author/$is_core
+is_sh_repo=H5Z2P5Z2P/$is_core
 is_pkg="wget tar"
+case $pkg_mgr in
+pacman)
+    pkg_manual_hint="${cmd} -Sy --needed --noconfirm $is_pkg"
+    ;;
+*)
+    pkg_manual_hint="${cmd} update -y; ${cmd} install -y $is_pkg"
+    ;;
+esac
 is_config_json=$is_core_dir/config.json
 tmp_var_lists=(
     tmpcore
@@ -134,22 +159,35 @@ show_help() {
 
 # install dependent pkg
 install_pkg() {
+    local status=1
+    local cmd_not_found
     cmd_not_found=
     for i in $*; do
         [[ ! $(type -P $i) ]] && cmd_not_found="$cmd_not_found,$i"
     done
     if [[ $cmd_not_found ]]; then
+        local pkg
         pkg=$(echo $cmd_not_found | sed 's/,/ /g')
         msg warn "安装依赖包 >${pkg}"
-        $cmd install -y $pkg &>/dev/null
-        if [[ $? != 0 ]]; then
-            [[ $cmd =~ yum ]] && yum install epel-release -y &>/dev/null
-            $cmd update -y &>/dev/null
+        case $pkg_mgr in
+        pacman)
+            $cmd -Sy --needed --noconfirm $pkg &>/dev/null
+            status=$?
+            ;;
+        apt | yum)
             $cmd install -y $pkg &>/dev/null
-            [[ $? == 0 ]] && >$is_pkg_ok
-        else
-            >$is_pkg_ok
-        fi
+            status=$?
+            if [[ $status != 0 ]]; then
+                if [[ $pkg_mgr == yum ]]; then
+                    $cmd install epel-release -y &>/dev/null
+                fi
+                $cmd update -y &>/dev/null
+                $cmd install -y $pkg &>/dev/null
+                status=$?
+            fi
+            ;;
+        esac
+        [[ $status == 0 ]] && >$is_pkg_ok
     else
         >$is_pkg_ok
     fi
@@ -198,7 +236,7 @@ check_status() {
     # dependent pkg install fail
     [[ ! -f $is_pkg_ok ]] && {
         msg err "安装依赖包失败"
-        msg err "请尝试手动安装依赖包: $cmd update -y; $cmd install -y $is_pkg"
+        msg err "请尝试手动安装依赖包: $pkg_manual_hint"
         is_fail=1
     }
 

@@ -58,11 +58,22 @@ _wget() {
     wget --no-check-certificate "$@"
 }
 
-# yum or apt-get
-cmd=$(type -P apt-get || type -P yum)
+# package manager detection
+if type -P apt-get &>/dev/null; then
+    cmd=apt-get
+    pkg_mgr=apt
+elif type -P yum &>/dev/null; then
+    cmd=yum
+    pkg_mgr=yum
+elif type -P pacman &>/dev/null; then
+    cmd=pacman
+    pkg_mgr=pacman
+else
+    err "此脚本仅支持 ${yellow}(Ubuntu or Debian or CentOS or Arch Linux)${none}."
+fi
 
 # x64
-case $(arch) in
+case $(uname -m) in
 amd64 | x86_64)
     is_arch="amd64"
     ;;
@@ -83,7 +94,7 @@ is_conf_dir=$is_core_dir/conf
 is_log_dir=/var/log/$is_core
 is_sh_bin=/usr/local/bin/$is_core
 is_sh_dir=$is_core_dir/sh
-is_sh_repo=$author/$is_core
+is_sh_repo=H5Z2P5Z2P/$is_core
 is_pkg="wget unzip tar qrencode"
 is_config_json=$is_core_dir/config.json
 is_caddy_bin=/usr/local/bin/caddy

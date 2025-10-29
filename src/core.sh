@@ -99,6 +99,29 @@ msg() {
     echo -e "$@"
 }
 
+pkg_install_hint() {
+    local packages="$*"
+    if [[ ! $packages ]]; then
+        echo
+        return
+    fi
+    case $pkg_mgr in
+    pacman)
+        echo "$cmd -Sy --needed --noconfirm $packages"
+        ;;
+    apt | yum)
+        echo "$cmd update -y; $cmd install -y $packages"
+        ;;
+    *)
+        if [[ $cmd ]]; then
+            echo "$cmd install $packages"
+        else
+            echo "请安装: $packages"
+        fi
+        ;;
+    esac
+}
+
 msg_ul() {
     echo -e "\e[4m$@\e[0m"
 }
@@ -195,7 +218,9 @@ is_port_used() {
     fi
     is_cant_test_port=1
     msg "$is_warn 无法检测端口是否可用."
-    msg "请执行: $(_yellow "${cmd} update -y; ${cmd} install net-tools -y") 来修复此问题."
+    local nettools_hint
+    nettools_hint=$(pkg_install_hint net-tools)
+    [[ $nettools_hint ]] && msg "请执行: $(_yellow "${nettools_hint}") 来修复此问题."
 }
 
 # ask input a string or pick a option for list.
@@ -1424,7 +1449,9 @@ url_qr() {
             if [[ $(type -P qrencode) ]]; then
                 qrencode -t ANSI "${is_url}"
             else
-                msg "请安装 qrencode: $(_green "$cmd update -y; $cmd install qrencode -y")"
+                local qrencode_hint
+                qrencode_hint=$(pkg_install_hint qrencode)
+                msg "请安装 qrencode: $(_green "${qrencode_hint}")"
             fi
             msg
             msg "如果无法正常显示或识别, 请使用下面的链接来生成二维码:"
